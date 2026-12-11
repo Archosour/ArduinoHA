@@ -15,6 +15,7 @@
 #include "Debug.h"
 #include "Counters.h"
 #include "OneWireSensors.h"
+#include "SHT30Sensors.h"
 
 void setup()
 {
@@ -65,6 +66,7 @@ void setup()
   initDigitalInputs();
   initCounters();
   initOneWire();
+  initSHT30();
 }
 
 void loop()

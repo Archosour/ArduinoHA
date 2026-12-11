@@ -12,6 +12,7 @@
 #include <PubSubClient.h>
 #include "Counters.h"
 #include "OneWireSensors.h"
+#include "SHT30Sensors.h"
 
 IPAddress mqttServer;
 PubSubClient mqtt(ethClient);
@@ -574,8 +575,100 @@ void publishDiscovery()
         true
     );
 
+    // --------------------------------------------------
+    // SHT30 Temperature
+    // --------------------------------------------------
+
+    String sht30TempTopic =
+        "homeassistant/sensor/" +
+        nodeId +
+        "_sht30_temperature/config";
+
+    String sht30TempPayload =
+        "{"
+        "\"name\":\"SHT30 Temperature\","
+        "\"unique_id\":\"" + nodeId + "_sht30_temperature\","
+        "\"state_topic\":\"home/" + nodeId + "/sht30/temperature\","
+        "\"device_class\":\"temperature\","
+        "\"unit_of_measurement\":\"°C\","
+        "\"state_class\":\"measurement\","
+        "\"device\":{"
+            "\"identifiers\":[\"" + nodeId + "\"],"
+            "\"name\":\"" + nodeId + "\","
+            "\"manufacturer\":\"DIY\","
+            "\"model\":\"Arduino Mega W5500\""
+        "}"
+        "}";
+
+    mqtt.publish(
+        sht30TempTopic.c_str(),
+        sht30TempPayload.c_str(),
+        true
+    );
+
+
+    // --------------------------------------------------
+    // SHT30 Humidity
+    // --------------------------------------------------
+
+    String sht30HumidityTopic =
+        "homeassistant/sensor/" +
+        nodeId +
+        "_sht30_humidity/config";
+
+    String sht30HumidityPayload =
+        "{"
+        "\"name\":\"SHT30 Humidity\","
+        "\"unique_id\":\"" + nodeId + "_sht30_humidity\","
+        "\"state_topic\":\"home/" + nodeId + "/sht30/humidity\","
+        "\"device_class\":\"humidity\","
+        "\"unit_of_measurement\":\"%\","
+        "\"state_class\":\"measurement\","
+        "\"device\":{"
+            "\"identifiers\":[\"" + nodeId + "\"],"
+            "\"name\":\"" + nodeId + "\","
+            "\"manufacturer\":\"DIY\","
+            "\"model\":\"Arduino Mega W5500\""
+        "}"
+        "}";
+
+    mqtt.publish(
+        sht30HumidityTopic.c_str(),
+        sht30HumidityPayload.c_str(),
+        true
+    );
+
   LOG("Discovery published");
 }
+
+void publishSHT30()
+{
+    if (!readSHT30())
+    {
+        LOG("SHT30 measurement failed.");
+        return;
+    }
+
+    String temperatureTopic =
+        "home/" + nodeId + "/sht30/temperature";
+
+    String humidityTopic =
+        "home/" + nodeId + "/sht30/humidity";
+
+    mqtt.publish(
+        temperatureTopic.c_str(),
+        String(sht30Temperature, 2).c_str(),
+        true
+    );
+
+    mqtt.publish(
+        humidityTopic.c_str(),
+        String(sht30Humidity, 2).c_str(),
+        true
+    );
+}
+
+
 
 void reconnectMQTT()
 {
@@ -672,5 +765,7 @@ void mqttLoop()
         publishCounters();
 
         publishOneWireSensors();
+
+        publishSHT30();
     }
 }
