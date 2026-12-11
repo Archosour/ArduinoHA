@@ -11,6 +11,7 @@
 #include <Ethernet.h>
 #include <PubSubClient.h>
 #include "Counters.h"
+#include "OneWireSensors.h"
 
 IPAddress mqttServer;
 PubSubClient mqtt(ethClient);
@@ -30,7 +31,32 @@ void callback(char* topic, byte* payload, unsigned int length)
         msg += (char)payload[i];
     }
 
+    LOGP("MQTT message received: ");
+    LOG(topic);
+
+    LOGP("Payload: ");
+    LOG(msg);
+
     String topicStr = topic;
+
+    if (topicStr == oneWireScanTopic())
+    {
+        if (msg == "SCAN")
+        {
+            LOG("OneWire scan requested.");
+
+            bool changed = rescanOneWire();
+
+            if (changed)
+            {
+                publishDiscovery();
+            }
+
+            publishOneWireSensors();
+        }
+
+        return;
+    }
 
     for (int i = 0; i < NUM_RELAYS; i++)
 {
@@ -183,6 +209,53 @@ void publishSensors()
     LOG(temperatures[i]);
   }
 }
+
+String oneWireTopic(int index)
+{
+    return "home/" +
+           nodeId +
+           "/onewire/" +
+           oneWireAddress(index) +
+           "/temperature";
+}
+
+String oneWireScanTopic()
+{
+    return "home/" + nodeId + "/onewire/scan";
+}
+
+void publishOneWireSensors()
+{
+    updateOneWireSensors();
+
+    for (int i = 0; i < oneWireSensorCount; i++)
+    {
+        if (!isDS18B20(i))
+        {
+            continue;
+        }
+
+        if (!oneWireSensors[i].valid)
+        {
+            continue;
+        }
+
+        mqtt.publish(
+            oneWireTopic(i).c_str(),
+            String(
+                oneWireSensors[i].temperature,
+                2
+            ).c_str(),
+            true
+        );
+
+        LOGP("OneWire ");
+        LOGP(oneWireAddress(i));
+        LOGP(" = ");
+        LOG(oneWireSensors[i].temperature);
+    }
+}
+
 
 void publishDiscovery()
 {
@@ -341,46 +414,70 @@ void publishDiscovery()
   }
 
   for (int i = 0; i < NUM_COUNTERS; i++)
-{
-    String topic =
+    {
+        String topic =
+            "homeassistant/sensor/" +
+            nodeId +
+            "_counter" +
+            String(i + 1) +
+            "_count/config";
+
+        String payload =
+            "{"
+            "\"name\":\"Counter " + String(i + 1) + " Count\","
+            "\"unique_id\":\"" + nodeId + "_counter" + String(i + 1) + "_count\","
+            "\"state_topic\":\"home/" + nodeId + "/counter" + String(i + 1) + "/count\","
+            "\"state_class\":\"total_increasing\","
+            "\"device\":{"
+                "\"identifiers\":[\"" + nodeId + "\"],"
+                "\"name\":\"" + nodeId + "\","
+                "\"manufacturer\":\"DIY\","
+                "\"model\":\"Arduino Mega W5500\""
+            "}"
+            "}";
+
+        mqtt.publish(topic.c_str(), payload.c_str(), true);
+    }
+
+    for (int i = 0; i < NUM_COUNTERS; i++)
+    {
+        String topic =
+            "homeassistant/sensor/" +
+            nodeId +
+            "_counter" +
+            String(i + 1) +
+            "_rate/config";
+
+        String payload =
+            "{"
+            "\"name\":\"Counter " + String(i + 1) + " Rate\","
+            "\"unique_id\":\"" + nodeId + "_counter" + String(i + 1) + "_rate\","
+            "\"state_topic\":\"home/" + nodeId + "/counter" + String(i + 1) + "/rate\","
+            "\"unit_of_measurement\":\"Hz\","
+            "\"state_class\":\"measurement\","
+            "\"device\":{"
+                "\"identifiers\":[\"" + nodeId + "\"],"
+                "\"name\":\"" + nodeId + "\","
+                "\"manufacturer\":\"DIY\","
+                "\"model\":\"Arduino Mega W5500\""
+            "}"
+            "}";
+
+        mqtt.publish(topic.c_str(), payload.c_str(), true);
+
+        String topic2 =
         "homeassistant/sensor/" +
         nodeId +
         "_counter" +
         String(i + 1) +
-        "_count/config";
+        "_rpm/config";
 
-    String payload =
+    String payload2 =
         "{"
-        "\"name\":\"Counter " + String(i + 1) + " Count\","
-        "\"unique_id\":\"" + nodeId + "_counter" + String(i + 1) + "_count\","
-        "\"state_topic\":\"home/" + nodeId + "/counter" + String(i + 1) + "/count\","
-        "\"state_class\":\"total_increasing\","
-        "\"device\":{"
-            "\"identifiers\":[\"" + nodeId + "\"],"
-            "\"name\":\"" + nodeId + "\","
-            "\"manufacturer\":\"DIY\","
-            "\"model\":\"Arduino Mega W5500\""
-        "}"
-        "}";
-
-    mqtt.publish(topic.c_str(), payload.c_str(), true);
-}
-
-for (int i = 0; i < NUM_COUNTERS; i++)
-{
-    String topic =
-        "homeassistant/sensor/" +
-        nodeId +
-        "_counter" +
-        String(i + 1) +
-        "_rate/config";
-
-    String payload =
-        "{"
-        "\"name\":\"Counter " + String(i + 1) + " Rate\","
-        "\"unique_id\":\"" + nodeId + "_counter" + String(i + 1) + "_rate\","
-        "\"state_topic\":\"home/" + nodeId + "/counter" + String(i + 1) + "/rate\","
-        "\"unit_of_measurement\":\"Hz\","
+        "\"name\":\"Counter " + String(i + 1) + " RPM\","
+        "\"unique_id\":\"" + nodeId + "_counter" + String(i + 1) + "_rpm\","
+        "\"state_topic\":\"home/" + nodeId + "/counter" + String(i + 1) + "/rpm\","
+        "\"unit_of_measurement\":\"RPM\","
         "\"state_class\":\"measurement\","
         "\"device\":{"
             "\"identifiers\":[\"" + nodeId + "\"],"
@@ -390,36 +487,92 @@ for (int i = 0; i < NUM_COUNTERS; i++)
         "}"
         "}";
 
-    mqtt.publish(topic.c_str(), payload.c_str(), true);
+    mqtt.publish(
+        topic2.c_str(),
+        payload2.c_str(),
+        true
+        );
+    }
 
-    String topic2 =
-    "homeassistant/sensor/" +
-    nodeId +
-    "_counter" +
-    String(i + 1) +
-    "_rpm/config";
+    for (int i = 0; i < oneWireSensorCount; i++)
+    {
+        if (!isDS18B20(i))
+        {
+            continue;
+        }
 
-String payload2 =
-    "{"
-    "\"name\":\"Counter " + String(i + 1) + " RPM\","
-    "\"unique_id\":\"" + nodeId + "_counter" + String(i + 1) + "_rpm\","
-    "\"state_topic\":\"home/" + nodeId + "/counter" + String(i + 1) + "/rpm\","
-    "\"unit_of_measurement\":\"RPM\","
-    "\"state_class\":\"measurement\","
-    "\"device\":{"
-        "\"identifiers\":[\"" + nodeId + "\"],"
-        "\"name\":\"" + nodeId + "\","
-        "\"manufacturer\":\"DIY\","
-        "\"model\":\"Arduino Mega W5500\""
-    "}"
-    "}";
+        String address = oneWireAddress(i);
 
-mqtt.publish(
-    topic2.c_str(),
-    payload2.c_str(),
-    true
-);
-}
+        String topic =
+            "homeassistant/sensor/" +
+            nodeId +
+            "_onewire_" +
+            address +
+            "/config";
+
+        String payload =
+            "{"
+            "\"name\":\"Temperature " + address + "\","
+            "\"unique_id\":\"" +
+                nodeId +
+                "_onewire_" +
+                address +
+                "\","
+            "\"state_topic\":\"" +
+                oneWireTopic(i) +
+                "\","
+            "\"device_class\":\"temperature\","
+            "\"unit_of_measurement\":\"°C\","
+            "\"state_class\":\"measurement\","
+            "\"device\":{"
+                "\"identifiers\":[\"" + nodeId + "\"],"
+                "\"name\":\"" + nodeId + "\","
+                "\"manufacturer\":\"DIY\","
+                "\"model\":\"Arduino Mega W5500\""
+            "}"
+            "}";
+
+        mqtt.publish(
+            topic.c_str(),
+            payload.c_str(),
+            true
+        );
+    }
+
+    // OneWire scan button
+
+    String scanTopic =
+        "homeassistant/button/" +
+        nodeId +
+        "_onewire_scan/config";
+
+    String scanPayload =
+        "{"
+        "\"name\":\"Scan OneWire bus\","
+        "\"unique_id\":\"" +
+            nodeId +
+            "_onewire_scan\","
+        "\"command_topic\":\"" +
+            oneWireScanTopic() +
+            "\","
+        "\"payload_press\":\"SCAN\","
+        "\"device\":{"
+            "\"identifiers\":[\"" +
+                nodeId +
+                "\"],"
+            "\"name\":\"" +
+                nodeId +
+                "\","
+            "\"manufacturer\":\"DIY\","
+            "\"model\":\"Arduino Mega W5500\""
+        "}"
+        "}";
+
+    mqtt.publish(
+        scanTopic.c_str(),
+        scanPayload.c_str(),
+        true
+    );
 
   LOG("Discovery published");
 }
@@ -430,17 +583,7 @@ void reconnectMQTT()
   {
     LOG("Connecting MQTT...");
 
-    if (
-      mqtt.connect(
-        nodeId.c_str(),
-        config.mqttUser,
-        config.mqttPassword,
-        statusTopic.c_str(),
-        1,
-        true,
-        "offline"
-      )
-    )
+    if (mqtt.connect(nodeId.c_str(), config.mqttUser, config.mqttPassword, statusTopic.c_str(), 1, true, "offline"))
     {
       LOG("MQTT connected");
 
@@ -467,6 +610,11 @@ void reconnectMQTT()
           true
         );
       }
+
+      mqtt.subscribe(oneWireScanTopic().c_str());
+
+        LOGP("Subscribed to: ");
+        LOG(oneWireScanTopic());
 
       for (int i = 0; i < NUM_PWM; i++)
       {
@@ -518,9 +666,11 @@ void mqttLoop()
         lastPublish = millis();
 
         updateCounters(publishInterval);
-
+        
         publishSensors();
 
         publishCounters();
+
+        publishOneWireSensors();
     }
 }
